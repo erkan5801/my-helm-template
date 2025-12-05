@@ -1,0 +1,121 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: simple-helm-deploy
+  title: Deploy Simple Helm Chart
+  description: Scaffolds a Git repository with a Helm chart and deploys it to OpenShift via Argo CD.
+  tags:
+    - helm
+    - openshift
+    - argocd
+spec:
+  owner: user:guest
+  type: service
+
+  # 1. Define the input form for the user
+  parameters:
+    - title: Application Details
+      required:
+        - component_id
+        - namespace
+        - owner
+      properties:
+        component_id:
+          title: Name
+          type: string
+          description: Unique name of the component (e.g., my-app)
+          ui:field: EntityNamePicker
+        namespace:
+          title: OpenShift Namespace
+          type: string
+          description: Target namespace for deployment
+          default: my-apps
+        owner:
+          title: Owner
+          type: string
+          description: Owner of the component
+          ui:field: OwnerPicker
+          ui:options:
+            allowedKinds:
+              - Group
+              - User
+
+    - title: Repository Location
+      required:
+        - repoUrl
+      properties:
+        repoUrl:
+          title: Repository Location
+          type: string
+          ui:field: RepoUrlPicker
+          ui:options:
+            allowedHosts:
+              - github.com
+              - gitlab.com
+
+  # 2. Define the steps to execute
+  steps:
+    - id: fetch-base
+      name: Fetch Skeleton
+      action: fetch:template
+      input:
+        url: ./skeleton  # Points to the skeleton/ folder relative to this yaml
+        values:
+          component_id: ${{ parameters.component_id }}
+          namespace: ${{ parameters.namespace }}
+          owner: ${{ parameters.owner }}
+
+    - id: publish
+      name: Publish to Git
+      action: publish:github # Change to publish:gitlab if needed
+      input:
+        allowedHosts: ['github.com']
+        description: This is ${{ parameters.component_id }}
+        repoUrl: ${{ parameters.repoUrl }}
+        defaultBranch: main
+
+    - id: register
+      name: Register in RHDH Catalog
+      action: catalog:register
+      input:
+        repoContentsUrl: ${{ steps.publish.output.repoContentsUrl }}
+        catalogInfoPath: '/catalog-info.yaml' # You must ensure this file exists in your skeleton!
+
+    # Optional: Automatically create the ArgoCD Application
+    # Requires the ArgoCD plugin to be configured with write access
+    - id: create-argocd-resources
+      name: Create ArgoCD Resources
+      action: argocd:create-resources
+      input:
+        appName: ${{ parameters.component_id }}
+        argoInstance: argocd # Name of your Argo instance in app-config.yaml
+        namespace: openshift-gitops # Where Argo CD is installed
+        app:
+            metadata:
+                name: ${{ parameters.component_id }}
+            spec:
+                project: default
+                source:
+                    repoURL: ${{ steps.publish.output.remoteUrl }}
+                    path: chart/ # Path to Chart.yaml in the new repo
+                    targetRevision: main
+                destination:
+                    server: https://kubernetes.default.svc
+                    namespace: ${{ parameters.namespace }}
+                syncPolicy:
+                    automated:
+                        prune: true
+                        selfHeal: true
+                    syncOptions:
+                        - CreateNamespace=true
+
+  # 3. Output links to the user
+  output:
+    links:
+      - title: Source Code
+        url: ${{ steps.publish.output.remoteUrl }}
+      - title: Open in Catalog
+        icon: catalog
+        entityRef: ${{ steps.register.output.entityRef }}
+      - title: ArgoCD App
+        url: https://openshift-gitops-server-url/applications/${{ parameters.component_id }}

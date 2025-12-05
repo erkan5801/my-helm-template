@@ -1,0 +1,9 @@
+replicaCount: 1
+image:
+  repository: image-registry.openshift-image-registry.svc:5000/openshift/httpd
+  tag: latest
+service:
+  port: 8080
+route:
+  enabled: true
+  host: ${{ values.component_id }}.apps.example.com

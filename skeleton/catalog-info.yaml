@@ -1,0 +1,11 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: ${{ values.component_id }}
+  annotations:
+    # Links the RHDH component to the Argo CD app for visualization
+    argocd/app-name: ${{ values.component_id }}
+spec:
+  type: service
+  owner: ${{ values.owner }}
+  lifecycle: experimental
